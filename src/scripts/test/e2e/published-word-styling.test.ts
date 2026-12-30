@@ -62,7 +62,7 @@ let getResponseMock = getSuccessResponseMock;
 
 const handler = (request: HTTPRequest) => {
     const url = request.url();
-    if (url.includes('wiktionary.org')) {
+    if (url.includes('wiktionary.org') || url.includes('api.dictionaryapi.dev')) {
         // For now we don't really care about the actual word to be parsed out from the URL
         const placeholderWord = "mocked_word"; 
         request.respond(getResponseMock(placeholderWord));
@@ -100,11 +100,12 @@ const send_first_n_letters = async (n: number): Promise<string> => {
 
 beforeAll(async () => {
     await page.goto("http://localhost:8080/play.html");
+    await page.evaluate(() => localStorage.removeItem('selectedLanguage'));
     await page.exposeFunction("_puppeteerGetSpeedup", () => { return 100; });
 });
 
 beforeEach(async () => {
-    await page.reload();
+    await page.goto("http://localhost:8080/play.html");
     await page.setRequestInterception(true);
     page.on('request', handler);
 });
@@ -142,6 +143,40 @@ test('Confirm failed word has respective class', async () => {
     const first_word_eh = (await page.waitForSelector('.failure'))!;
     const published_first_word = await getTextContent(first_word_eh);
     expect(published_first_word).toBe(first_word);
+    expect(await first_word_eh.evaluate(el => getComputedStyle(el, '::after').content)).toContain('No matching definition');
+    expect(await first_word_eh.evaluate(el => el.hasAttribute('href'))).toBe(false);
+}, timeout);
+
+test('A Wiktionary abbreviation links to its entry without scoring', async () => {
+    getResponseMock = word => ({
+        ...getSuccessResponseMock(word),
+        body: JSON.stringify({ parse: { categories: [{ category: "English_abbreviations" }] } })
+    });
+
+    const word = await send_first_n_letters(3);
+    const rejected = (await page.waitForSelector('.failure'))!;
+    expect(await rejected.evaluate(el => getComputedStyle(el, '::after').content)).toContain('Abbreviation');
+    expect(await rejected.evaluate(el => el.getAttribute('href'))).toBe(`https://en.wiktionary.org/wiki/${word}#English`);
+    expect(await page.$('.success')).toBeNull();
+}, timeout);
+
+test('The dictionary distinguishes an abbreviation from a missing word', async () => {
+    await page.goto("http://localhost:8080/play.html?validator=dictionary");
+    getResponseMock = word => ({
+        ...getSuccessResponseMock(word),
+        body: JSON.stringify([{ meanings: [{ partOfSpeech: "abbreviation" }] }])
+    });
+
+    const word = await send_first_n_letters(3);
+    const rejected = (await page.waitForSelector('.failure'))!;
+    expect(await rejected.evaluate(el => el.getAttribute('title'))).toBe('Abbreviation');
+    expect(await rejected.evaluate(el => el.getAttribute('href'))).toBe(`https://api.dictionaryapi.dev/api/v2/entries/en/${word}`);
+
+    getResponseMock = word => ({ ...getFailureResponseMock(word), status: 404 });
+    await send_first_n_letters(4);
+    const missing = (await page.waitForSelector('.failure:first-child'))!;
+    expect(await missing.evaluate(el => el.getAttribute('title'))).toBe('No matching definition');
+    expect(await missing.evaluate(el => el.hasAttribute('href'))).toBe(false);
 }, timeout);
 
 test('Confirm recoverably failed words have respective class, their occurrence yields network issues disclaimer to appear, and its successful resending yields class modification', async () => {

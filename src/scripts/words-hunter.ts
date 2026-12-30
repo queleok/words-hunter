@@ -42,13 +42,17 @@ function getFetchResultHandler(word: Element) {
     return (fetch_result: FetchResult) => {
         switch (fetch_result) {
             case "success":
-                word.setAttribute('class', 'score success');
+            case "validation-failure":
+                word.setAttribute('class', fetch_result === "success" ? 'score success' : 'score failure');
+                if (fetch_result === "validation-failure") {
+                    word.setAttribute('title', 'Abbreviation');
+                }
                 word.setAttribute('href', validator.getReferenceUrl(word.textContent));
                 word.setAttribute('target', '_blank');
                 break;
-            case "validation-failure":
             case "no-definition":
                 word.setAttribute('class', 'score failure');
+                word.setAttribute('title', 'No matching definition');
                 break;
             case "network-failure":
                 word.setAttribute('class', 'score network-failure');

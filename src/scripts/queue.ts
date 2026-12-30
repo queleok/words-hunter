@@ -112,9 +112,11 @@ class WiktionaryFetchAdapter implements IFetchAdapter {
             // Check if the word is categorized as a target type (e.g., English Noun, Verb, etc.)
             if (checkIfCategorizedAsTargetType(data, this.language, ["nouns", "noun_forms", "verbs", "verb_forms", "adjectives", "adjective_forms", "adverbs", "adverb_forms", "pronouns", "pronoun_forms", "prepositions", "conjuctions"])) {
                 return "success";
-            } else {
-                return "no-definition"; // Use no-definition for non-existence in target language/type
             }
+            if (checkIfCategorizedAsTargetType(data, this.language, ["abbreviations", "acronyms", "initialisms"])) {
+                return "validation-failure";
+            }
+            return "no-definition";
         } catch (e) {
             console.error("Wiktionary API fetch failed: ", e);
             return "network-failure";
